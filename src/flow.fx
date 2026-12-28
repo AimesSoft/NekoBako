@@ -4,7 +4,7 @@ use neko.voxels.*
 // 材料表由游戏决定。源头与下游都写入整数体素，流量压成每格 4 位。
 // 0 表示未流动（包括源头），1..8 是横向余量，9 是有上游的垂直水柱。
 // 10 表示从海床孔洞灌入的海水。只占据内部的空腔，不会替换外海。
-resource streams {
+struct StreamsState {
     water:i32
     lava:i32
     basalt:i32
@@ -30,15 +30,16 @@ resource streams {
     last_tide:i32
     rinse:i32
 }
+var streams: StreamsState = default
 fn fluid_setup(water:i32,lava:i32,rock:i32,sand:i32,ember:i32){
-    alias f=world.streams
+    alias f=streams
     f.water=water
     f.lava=lava
     f.basalt=rock
     f.sand=sand
     f.ember=ember
     f.gravity=50
-    f.last_tide=world.vox.sea
+    f.last_tide=vox.sea
     f.rinse=-1
     var m:i64=1
     for i in 0..32{f.bits[i]=m
@@ -47,13 +48,13 @@ fn fluid_setup(water:i32,lava:i32,rock:i32,sand:i32,ember:i32){
     for i in 0..12 {f.digits[i]=m
         m*=16}
 }
-fn liquid(m:i32)->bool{m>0 and (m==world.streams.water or m==world.streams.lava)}
+fn liquid(m:i32)->bool{m>0 and (m==streams.water or m==streams.lava)}
 fn volume_at(k:i32,y:i32)->i32{
     if k<0 or k>=2304 or y< -8 or y>23{return 0}
-    i32(world.streams.weights[k*3+(y+8)/12]/world.streams.digits[(y+8)%12]%16)
+    i32(streams.weights[k*3+(y+8)/12]/streams.digits[(y+8)%12]%16)
 }
 fn volume_write(k:i32,y:i32,n:i32){
-    alias f=world.streams
+    alias f=streams
     let prev=volume_at(k,y)
     if prev==n{return}
     if prev==0 {f.volume+=1}
@@ -62,7 +63,7 @@ fn volume_write(k:i32,y:i32,n:i32){
     dirty(k)
 }
 fn stir(k:i32,y:i32){
-    alias f=world.streams
+    alias f=streams
     if k<0 or k>=2304 or y< -8 or y>23 {return}
     let bit=f.bits[y+8]
     if f.flags[k]/bit%2!=0{return}
@@ -79,11 +80,11 @@ fn jostle(k:i32,y:i32){
 // 挖掉洞顶以后，接通海面的积水与外海合并。不能继续把水格当成
 // 海床，否则折射会留下整片假浅滩。仅合并 10 号海水，保留泉眼与流柱。
 fn join_sea(k:i32)->bool{
-    if k<0 or k>=2304 or not wet(k) or world.streams.salt_mask[k]==0 {return false}
+    if k<0 or k>=2304 or not wet(k) or streams.salt_mask[k]==0 {return false}
     var joined=false
     for n in 0..32 {
         let h=peek(k)
-        if h< -8 or h>=world.vox.sea or volume_at(k,h)!=10 {break}
+        if h< -8 or h>=vox.sea or volume_at(k,h)!=10 {break}
         volume_write(k,h,0)
         tile_write(k,h,0)
         joined=true
@@ -92,23 +93,23 @@ fn join_sea(k:i32)->bool{
     joined
 }
 fn material_edit(k:i32,y:i32,m:i32){
-    if k<0 or k>=2304 or y< -8 or y>23 or m<0 or m>=64+world.masonry.count or m>127 {return}
+    if k<0 or k>=2304 or y< -8 or y>23 or m<0 or m>=64+masonry.count or m>127 {return}
     let old=tile_at(k,y)
     if old==m and volume_at(k,y)==0{return}
     let pos=packed(k,y)
-    alias f=world.streams
+    alias f=streams
     if old==f.lava or old==f.ember {member(&f.fires,pos,false)}
     if (m==f.lava or m==f.ember) and f.fires.len()<144 {f.fires.push(pos)}
     volume_write(k,y,0)
     tile_write(k,y,m)
     touch_water(k)
-    if m==0 and join_sea(k) {world.vox.intakes.push(k)}
+    if m==0 and join_sea(k) {vox.intakes.push(k)}
     stir(k,y)
     jostle(k,y)
-    if m==0 and y<world.vox.sea {open_seam(k,y)}
+    if m==0 and y<vox.sea {open_seam(k,y)}
 }
 fn gravity_rule(n:i32){
-    alias f=world.streams
+    alias f=streams
     let before=f.gravity
     f.gravity=clamp(n,0,100)
     if before==0 and f.gravity>0 {
@@ -117,10 +118,10 @@ fn gravity_rule(n:i32){
     }
 }
 fn immersed(k:i32,y:i32)->bool{
-    if y>world.vox.sea or not wet(k){return false}
+    if y>vox.sea or not wet(k){return false}
     if k<0 or y>peek(k) {return true}
-    if not world.vox.mixed[k] {return false}
-    for layer in y..(world.vox.sea+1) {
+    if not vox.mixed[k] {return false}
+    for layer in y..(vox.sea+1) {
         if tile_at(k,layer)!=0 {return false}
     }
     true
@@ -128,8 +129,8 @@ fn immersed(k:i32,y:i32)->bool{
 // 海面仍由列深度表示，内部空腔有真实水格。挖开薄壁时从破口开始，
 // 和流泉共用分帧队列，沿上下左右传压。封住洞口后水会留在低处。
 fn sea_pocket(k:i32,y:i32){
-    if k<0 or k>=2304 or y< -8 or y>=world.vox.sea {return}
-    alias f=world.streams
+    if k<0 or k>=2304 or y< -8 or y>=vox.sea {return}
+    alias f=streams
     let old=tile_at(k,y)
     if old==f.lava or old==f.ember {cool_at(k,y)
         return}
@@ -158,8 +159,8 @@ fn open_seam(k:i32,y:i32){
     if immersed(k,y+1) {sea_pocket(k,y)}
 }
 fn seepage(){
-    alias v=world.vox
-    alias f=world.streams
+    alias v=vox
+    alias f=streams
     if f.last_tide!=v.sea {
         f.last_tide=v.sea
         f.rinse=f.submerged.len()-1
@@ -200,7 +201,7 @@ fn seepage(){
 fn can_hold(k:i32,y:i32)->bool{
     if y<=-8 {return true}
     let m=tile_at(k,y-1)
-    m!=0 and m!=world.streams.water and m!=world.streams.lava
+    m!=0 and m!=streams.water and m!=streams.lava
 }
 fn supply(k:i32,y:i32,m:i32)->i32{
     if tile_at(k,y+1)==m {return 9}
@@ -210,21 +211,21 @@ fn supply(k:i32,y:i32,m:i32)->i32{
         if p>=0 and tile_at(p,y)==m and can_hold(p,y) {
             let u=volume_at(p,y)
             if u==10 {continue}
-            let level=if u==0 or u==9 {if m==world.streams.water {8} else {4}}else{u}
+            let level=if u==0 or u==9 {if m==streams.water {8} else {4}}else{u}
             best=max(best,level-1)
         }
     }
     best
 }
 fn cool_at(k:i32,y:i32){
-    alias f=world.streams
+    alias f=streams
     let m=tile_at(k,y)
     if m!=f.lava and m!=f.ember{return}
     material_edit(k,y,f.basalt)
     if f.reactions.len()<24 {f.reactions.push(packed(k,y))}
 }
 fn drip(k:i32,y:i32,m:i32,power:i32){
-    alias f=world.streams
+    alias f=streams
     if k<0 or k>=2304 or y< -8 or y>23 or power<=0 {return}
     let old=tile_at(k,y)
     if old==m {
@@ -250,7 +251,7 @@ fn drip(k:i32,y:i32,m:i32,power:i32){
     if m==f.lava and f.broken.len()<160 {f.broken.push(packed(k,y))}
 }
 fn wet_neighbor(k:i32,y:i32)->bool{
-    let water=world.streams.water
+    let water=streams.water
     if tile_at(k,y+1)==water or tile_at(k,y-1)==water {return true}
     for n in 0..4{
         let p=next_to(k,n)
@@ -259,7 +260,7 @@ fn wet_neighbor(k:i32,y:i32)->bool{
     false
 }
 fn react(k:i32,y:i32,m:i32){
-    alias f=world.streams
+    alias f=streams
     if m==0{return}
     if m==f.sand {
         if y<=-8 or tile_at(k,y-1)!=0{return}
@@ -280,8 +281,8 @@ fn react(k:i32,y:i32,m:i32){
     if not liquid(m){return}
     let v=volume_at(k,y)
     if v==10 {
-        if y>=world.vox.sea {return}
-        if y==peek(k) and join_sea(k) {world.vox.intakes.push(k)
+        if y>=vox.sea {return}
+        if y==peek(k) and join_sea(k) {vox.intakes.push(k)
             return}
         sea_pocket(k,y-1)
         for n in 0..4 {sea_pocket(next_to(k,n),y)}
@@ -312,7 +313,7 @@ fn react(k:i32,y:i32,m:i32){
 }
 fn flow_step(dt:fix){
     seepage()
-    alias f=world.streams
+    alias f=streams
     if f.queue.len()==0 {return}
     f.clock+=dt
     if f.head>=f.until {
@@ -350,7 +351,7 @@ fn flow_gap(k:i32,y:i32)->fix{
     if k<0 or y< -8 or y>23{return 0.0}
     let m=tile_at(k,y)
     if not liquid(m) or tile_at(k,y+1)==m{return 0.0}
-    liquid_depth(m==world.streams.water,volume_at(k,y))
+    liquid_depth(m==streams.water,volume_at(k,y))
 }
 fn liquid_depth(is_water:bool,p:i32)->fix{
     if p==10 {return 0.054}

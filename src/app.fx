@@ -1,5 +1,6 @@
 // NekoBako 依赖 Faux 的 ECS 和静态系统排序，插件共享同一份 world。
 module neko.app : sim
+use std.game.*
 use wgpu.input.InputEvent
 
 phase input
@@ -7,13 +8,14 @@ phase pre_update after input
 phase update after pre_update
 phase post_update after update
 
-resource time {
+struct TimeState {
     frame: i32
     delta: fix
     elapsed: fix
 }
+var time: TimeState = default
 
-resource device {
+struct DeviceState {
     width: i32
     height: i32
     // 二档后端没有 Set<Text> 布局，同时按下的键通常只有几个。
@@ -21,10 +23,11 @@ resource device {
     // 按接收次序保存，去掉键盘自动重复与时钟事件。
     actions: [InputEvent]
 }
+var device: DeviceState = default
 
 system poll in input {
-    alias clock = world.time
-    alias dev = world.device
+    alias clock = time
+    alias dev = device
     if clock.frame == 0 {
         dev.width = 960
         dev.height = 600
@@ -33,7 +36,7 @@ system poll in input {
     // fauxc 的无窗模式不发 Tick，默认每步 50ms，与 GPU 离屏模式一致。
     clock.delta = 0.05
     dev.actions.clear()
-    for ev in inputs(InputEvent) {
+    for ev in inputs::<InputEvent>() {
         match ev {
             InputEvent.Tick(dt) => { clock.delta = clamp(dt, 0.0, 0.25) }
             InputEvent.Resize(w, h) => {

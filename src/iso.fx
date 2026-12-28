@@ -1,10 +1,11 @@
 // 地表位于 XZ 平面，格心坐标为整数。相机朝向固定，平移单位为世界格。
 module neko.iso : sim
+use std.game.*
 use neko.app.*
 
 struct Cell { x: i32, z: i32 }
 struct Point { x: fix, y: fix }
-resource lens {
+struct LensState {
     x: fix
     z: fix
     half_width: fix
@@ -13,48 +14,49 @@ resource lens {
     shift_x: fix
     shift_y: fix
 }
+var lens: LensState = default
 
 fn frame_grid(diameter: i32) {
-    world.lens.diameter = fix(max(diameter, 1))
-    world.lens.x = 0.0
-    world.lens.z = 0.0
-    world.lens.zoom = 1.0
+    lens.diameter = fix(max(diameter, 1))
+    lens.x = 0.0
+    lens.z = 0.0
+    lens.zoom = 1.0
     fit()
 }
 
 // 2:1 菱形。每次窗口变化时按地图直径重新取景。
 fn fit() {
-    alias cam = world.lens
-    let available = min(fix(world.device.width), fix(world.device.height) * 1.6)
+    alias cam = lens
+    let available = min(fix(device.width), fix(device.height) * 1.6)
     cam.half_width = max(1.0, available * cam.zoom / (cam.diameter * 2.0 + 4.0))
 }
 
 system fit_viewport in input after poll {
-    if world.lens.diameter > 0.0 { fit() }
+    if lens.diameter > 0.0 { fit() }
 }
 
 fn project(x: fix, z: fix) -> Point {
-    let dx = x - world.lens.x
-    let dz = z - world.lens.z
-    let hw = world.lens.half_width
+    let dx = x - lens.x
+    let dz = z - lens.z
+    let hw = lens.half_width
     Point {
-        x: fix(world.device.width) * (0.5 + world.lens.shift_x) + (dx - dz) * hw
-        y: fix(world.device.height) * (0.5 + world.lens.shift_y) + (dx + dz) * hw * 0.5
+        x: fix(device.width) * (0.5 + lens.shift_x) + (dx - dz) * hw
+        y: fix(device.height) * (0.5 + lens.shift_y) + (dx + dz) * hw * 0.5
     }
 }
 
 fn unproject(px: fix, py: fix) -> Cell {
-    let hw = max(world.lens.half_width, 1.0)
-    let a = (px - fix(world.device.width) * (0.5 + world.lens.shift_x)) / (2.0 * hw)
-    let b = (py - fix(world.device.height) * (0.5 + world.lens.shift_y)) / hw
+    let hw = max(lens.half_width, 1.0)
+    let a = (px - fix(device.width) * (0.5 + lens.shift_x)) / (2.0 * hw)
+    let b = (py - fix(device.height) * (0.5 + lens.shift_y)) / hw
     Cell {
-        x: i32(floor(world.lens.x + b + a + 0.5))
-        z: i32(floor(world.lens.z + b - a + 0.5))
+        x: i32(floor(lens.x + b + a + 0.5))
+        z: i32(floor(lens.z + b - a + 0.5))
     }
 }
 
 fn pan(dx: fix, dy: fix) {
-    alias cam = world.lens
+    alias cam = lens
     let hw = max(cam.half_width, 1.0)
     let limit = cam.diameter * 0.5
     cam.x = clamp(cam.x - (dy + dx * 0.5) / hw, -limit, limit)
@@ -62,24 +64,24 @@ fn pan(dx: fix, dy: fix) {
 }
 
 fn zoom_by(steps: i32) {
-    world.lens.zoom = clamp(world.lens.zoom + fix(steps) * 0.125, 0.5, 3.0)
+    lens.zoom = clamp(lens.zoom + fix(steps) * 0.125, 0.5, 3.0)
     fit()
 }
 
 // 把沙盘中心移到指定的视口比例，同时保留手动平移。
 fn compose(x: fix, y: fix) {
-    world.lens.shift_x = x - 0.5
-    world.lens.shift_y = y - 0.5
+    lens.shift_x = x - 0.5
+    lens.shift_y = y - 0.5
 }
 
 // 先按屏幕锚点记录相机中心的偏移，再用缩放后的格宽抵消这段偏移。
 // 不经过 Cell 的整数取整，所以拉近和拉远不会跳格。
 fn zoom_at(steps:i32, px:fix, py:fix) {
-    let old=max(world.lens.half_width,1.0)
-    let origin_x=fix(world.device.width)*(0.5+world.lens.shift_x)
-    let origin_y=fix(world.device.height)*(0.5+world.lens.shift_y)
+    let old=max(lens.half_width,1.0)
+    let origin_x=fix(device.width)*(0.5+lens.shift_x)
+    let origin_y=fix(device.height)*(0.5+lens.shift_y)
     zoom_by(steps)
-    let change=1.0-world.lens.half_width/old
+    let change=1.0-lens.half_width/old
     pan((px-origin_x)*change,(py-origin_y)*change)
 }
 
@@ -88,7 +90,7 @@ fn zoom_at(steps:i32, px:fix, py:fix) {
 fn sprite_texel(px:fix,py:fix,wx:fix,wz:fix,rise:fix,width:i32,height:i32,scale:fix,pixels:i32=48)->i32{
     if scale<=0.0 or width<=0 or height<=0 or pixels<=0 {return -1}
     let foot=project(wx,wz)
-    let half=max(1.0,world.lens.half_width)
+    let half=max(1.0,lens.half_width)
     let unit=half*2.0*scale/fix(pixels)
     let u=i32(floor((px-foot.x)/unit+fix(width)*0.5))
     if u<0 or u>=width {return -1}

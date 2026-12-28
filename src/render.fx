@@ -8,11 +8,11 @@ const yaw_iso: f32 = 0.7853981634
 const pitch_iso: f32 = -0.5235987756
 
 fn begin_iso() {
-    let span = f32(world.device.height) * 0.70710678 / max(f32(world.lens.half_width), 1.0)
-    let off_x = f32(world.lens.shift_x) * f32(world.device.width) * 0.5 / max(f32(world.lens.half_width), 1.0)
-    let off_y = f32(world.lens.shift_y) * f32(world.device.height) / max(f32(world.lens.half_width), 1.0)
-    camera_orthographic(f32(world.lens.x) - off_x - off_y + 39.191836, 32.0,
-                        f32(world.lens.z) + off_x - off_y + 39.191836, yaw_iso, pitch_iso, span)
+    let span = f32(device.height) * 0.70710678 / max(f32(lens.half_width), 1.0)
+    let off_x = f32(lens.shift_x) * f32(device.width) * 0.5 / max(f32(lens.half_width), 1.0)
+    let off_y = f32(lens.shift_y) * f32(device.height) / max(f32(lens.half_width), 1.0)
+    camera_orthographic(f32(lens.x) - off_x - off_y + 39.191836, 32.0,
+                        f32(lens.z) + off_x - off_y + 39.191836, yaw_iso, pitch_iso, span)
 }
 
 // 只提交旋转后朝相机的 +Z 面。精灵参与 3D 深度测试，坐标为脚底锚点。

@@ -1,4 +1,5 @@
 module pool : sim
+use std.game.*
 use wgpu.input.*
 use neko.app.*
 use neko.voxels.*
@@ -6,7 +7,7 @@ use neko.flow.*
 use neko.iso.*
 use neko.orbit.*
 
-resource tank {
+struct TankState {
     cursor:Hit
     x:fix
     y:fix
@@ -17,21 +18,22 @@ resource tank {
     outlet:i32
     sand_y:i32
 }
+var tank: TankState = default
 
 fn falling()->i32 {50}
 fn scope(k:i32)->bool {k>=0 and abs(east(k))<5 and abs(south(k))<4}
 
 fn setup(){
     init_blocks()
-    world.vox.sea=-8
+    vox.sea=-8
     fluid_setup(25,26,15,2,24)
     gravity_rule(falling())
     frame_grid(13)
     compose(0.5,0.55)
     cut_to(23)
     new_matter(64,"Brass",611,675,0)
-    world.tank.cursor.k=-1
-    world.tank.paused=falling()==0
+    tank.cursor.k=-1
+    tank.paused=falling()==0
     // 单层石地、两座相连的小池和一道铜闸。水源悬在左池上方。
     for x in -5..6 {
         for z in -4..5 {
@@ -46,13 +48,13 @@ fn setup(){
     material_edit(cell(3,1),5,2)
 }
 fn sluice(){
-    world.tank.open=not world.tank.open
-    material_edit(cell(0,0),0,if world.tank.open {0}else{64})
+    tank.open=not tank.open
+    material_edit(cell(0,0),0,if tank.open {0}else{64})
 }
 
 system play in update {
-    alias pool=world.tank
-    for ev in world.device.actions {
+    alias pool=tank
+    for ev in device.actions {
         match ev {
             InputEvent.Key(name,down)=>{
                 if down and name=="Space" {sluice()}
@@ -60,7 +62,7 @@ system play in update {
                     pool.paused=not pool.paused
                     gravity_rule(if pool.paused {0}else{max(1,falling())})
                 }
-                if down and name=="KeyV"{cut_to(if world.section.enabled {23}else{0})}
+                if down and name=="KeyV"{cut_to(if section.enabled {23}else{0})}
             }
             InputEvent.PointerPos(x,y)=>{
                 pool.pointed=true
@@ -78,9 +80,9 @@ system play in update {
             _=>{}
         }
     }
-    flow_step(world.time.delta)
+    flow_step(time.delta)
     if pool.pointed {pool.cursor=pick(pool.x,pool.y)}
-    pool.water_cells=world.streams.volume
+    pool.water_cells=streams.volume
     pool.outlet=tile_at(cell(1,0),0)
     pool.sand_y=peek(cell(3,1))
 }

@@ -8,9 +8,9 @@ use neko.orbit.*
 use wgpu.gfx.*
 
 fn face_visible(k:i32,y:i32,drop:fix)->bool{
-    if k<0 or world.vox.roof[k]<y or world.vox.floor[k]>y {return true}
-    if world.vox.mixed[k] and tile_at(k,y)==0 {return true}
-    if world.vox.roof[k]==y or world.vox.mixed[k]{return flow_gap(k,y)>drop}
+    if k<0 or vox.roof[k]<y or vox.floor[k]>y {return true}
+    if vox.mixed[k] and tile_at(k,y)==0 {return true}
+    if vox.roof[k]==y or vox.mixed[k]{return flow_gap(k,y)>drop}
     false
 }
 fn block_tex(m:i32,x:i32,z:i32)->i32{
@@ -30,11 +30,11 @@ fn block_tex(m:i32,x:i32,z:i32)->i32{
     600+m
 }
 fn bake_column(k:i32){
-    alias v=world.vox
+    alias v=vox
     let h=slice_top(k)
     var lo=v.floor[k]
     if h<lo {return}
-    if not world.section.enabled and v.depth[k]!=0 {
+    if not section.enabled and v.depth[k]!=0 {
         lo=max(v.sea,lo)
         if h<lo {return}
     }
@@ -57,7 +57,7 @@ fn bake_column(k:i32){
         if face_visible(xm,y,drop){mask+=32}
         if face_visible(zm,y,drop){mask+=8}
         if mask==0 {continue}
-        let tint=if world.section.enabled and y==h and h<v.roof[k] {Color.rgb(0.92,0.92,0.98)} else {Color.rgb(1.0,1.0,1.0)}
+        let tint=if section.enabled and y==h and h<v.roof[k] {Color.rgb(0.92,0.92,0.98)} else {Color.rgb(1.0,1.0,1.0)}
         draw_box(f32(x),f32(level(y)-(slab+drop)*0.5),f32(z),1.0,f32(slab-drop),1.0,tint,block_tex(m,x,z),face_art(m,true),-1,mask)
     }
 }
@@ -75,7 +75,7 @@ fn region_revisions(){
     var pending=false
     for n in 0..36 {
         let label=200+n
-        let rev=(world.vox.revision[n]%50000000)*33+world.section.cap+9
+        let rev=(vox.revision[n]%50000000)*33+section.cap+9
         if mesh_cached(label,rev){versions.push(-1)}
         else {versions.push(rev)
             pending=true}
@@ -95,25 +95,25 @@ fn region_revisions(){
     art.push(15)
     art.push(744)
     art.push(1)
-    if world.masonry.count>0 {
+    if masonry.count>0 {
         for n in 0..64 {
-            art.push(world.masonry.fronts[n])
-            art.push(world.masonry.sides[n])
+            art.push(masonry.fronts[n])
+            art.push(masonry.sides[n])
         }
     }
     var gaps:[fix]=[]
     for i in 0..32 {
         gaps.push(liquid_depth(i<16,i%16))
     }
-    voxel_batch(200,world.section.cap,world.vox.sea,slab,world.streams.water,world.streams.lava,
-        600,664,world.vox.layers,world.streams.weights,world.vox.depth,versions,art,gaps)
+    voxel_batch(200,section.cap,vox.sea,slab,streams.water,streams.lava,
+        600,664,vox.layers,streams.weights,vox.depth,versions,art,gaps)
 }
 fn terrain(){
     if packed_mesh(){region_revisions()
         return}
     for n in 0..36 {
         let label=200+n
-        let rev=(world.vox.revision[n]%50000000)*33+world.section.cap+9
+        let rev=(vox.revision[n]%50000000)*33+section.cap+9
         if not mesh_cached(label,rev){
             begin_mesh(label,rev)
             bake_chunk(n)
@@ -125,6 +125,6 @@ fn terrain(){
 fn tide_map(){
     for n in 0..192 {
         let k=n*4
-        environment_data(64+n,f32(world.vox.coast[k]),f32(world.vox.coast[k+1]),f32(world.vox.coast[k+2]),f32(world.vox.coast[k+3]))
+        environment_data(64+n,f32(vox.coast[k]),f32(vox.coast[k+1]),f32(vox.coast[k+2]),f32(vox.coast[k+3]))
     }
 }

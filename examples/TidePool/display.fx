@@ -1,4 +1,5 @@
 module pool.display : view
+use std.game.*
 use wgpu.gfx.*
 use neko.app.*
 use neko.voxels.*
@@ -33,14 +34,14 @@ system draw_pool in render {
             }
         }
     }
-    let h=world.tank.cursor
+    let h=tank.cursor
     if scope(h.k) and east(h.k)!=0 {
         draw_box_wireframe(f32(east(h.k)),f32(level(h.y)-0.28),f32(south(h.k)),
                            1.01,0.57,1.01,Color.rgb(1.0,0.95,0.67))
     }
 }
 system label_pool in hud {
-    draw_text_2d(32.0,28.0,"TIDE POOL   /   "+format(world.tank.water_cells)+" flowing voxels",Color.rgb(0.77,0.98,0.92),2.0)
-    draw_text_2d(32.0,58.0,if world.tank.open {"Sluice open"}else{"Sluice closed"},Color.rgb(1.0,0.77,0.42),1.5)
-    draw_text_2d(32.0,f32(world.device.height)-45.0,"SPACE gate     LMB add sand     RMB dig     G gravity     V slice", Color.rgb(0.77,0.86,0.96),1.5)
+    draw_text_2d(32.0,28.0,"TIDE POOL   /   "+format(tank.water_cells)+" flowing voxels",Color.rgb(0.77,0.98,0.92),2.0)
+    draw_text_2d(32.0,58.0,if tank.open {"Sluice open"}else{"Sluice closed"},Color.rgb(1.0,0.77,0.42),1.5)
+    draw_text_2d(32.0,f32(device.height)-45.0,"SPACE gate     LMB add sand     RMB dig     G gravity     V slice", Color.rgb(0.77,0.86,0.96),1.5)
 }

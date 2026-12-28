@@ -42,8 +42,11 @@ def tool(graphical, rebuild=False):
     if rebuild or not exe.is_file():
         if not (project / "Cargo.toml").is_file():
             raise ValueError(f"未找到 {project}/Cargo.toml，请检查 FAUX_DIR")
-        subprocess.run(["cargo", "build", "--release", "--locked", "--target-dir", target],
-                       cwd=project, check=True)
+        command = ["cargo", "build", "--release", "--locked", "--target-dir", target]
+        if graphical:
+            features = "tracks,alsa" if sys.platform.startswith("linux") else "tracks"
+            command.extend(["--features", features])
+        subprocess.run(command, cwd=project, check=True)
     return str(exe)
 
 
@@ -107,7 +110,7 @@ def main(args):
             raise ValueError("--mod 需要一个模组文件路径")
     api = FAUX / "shell/wgpu/api"
     src = ENGINE / "src"
-    sources = [FAUX / "std/core.fx", FAUX / "std/shell.fx", api / "input.fx",
+    sources = [FAUX / "std/core.fx", FAUX / "std/game.fx", FAUX / "std/shell.fx", api / "input.fx",
                src / "app.fx", src / "iso.fx", src / "grid.fx"]
     if app.get("voxels"):
         sources.extend([src / "voxels.fx", src / "orbit.fx", src / "flow.fx"])

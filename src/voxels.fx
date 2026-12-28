@@ -10,16 +10,17 @@ const above:i32=23
 const area_size:i32=73728
 
 // 64..127 由游戏在运行中登记。编号和贴图槽位随岛保存。
-resource masonry {
+struct MasonryState {
     names:[Text;64]
     fronts:[i32;64]
     sides:[i32;64]
     makers:[i32;64]
     count:i32
 }
+var masonry: MasonryState = default
 fn new_matter(m:i32,name:Text,top:i32,side:i32,maker:i32){
     if m<64 or m>127 or name=="" or top<1 or side<1 {return}
-    alias lib=world.masonry
+    alias lib=masonry
     let i=m-64
     let refresh=i<lib.count and (lib.fronts[i]!=top or lib.sides[i]!=side)
     lib.names[i]=name
@@ -28,14 +29,14 @@ fn new_matter(m:i32,name:Text,top:i32,side:i32,maker:i32){
     lib.makers[i]=maker
     lib.count=max(lib.count,i+1)
     if refresh {
-        alias v=world.vox
+        alias v=vox
         v.serial=if v.serial>2000000000 {1}else{v.serial+1}
         for j in 0..36 {v.revision[j]=v.serial}
     }
 }
 fn face_art(m:i32,side:bool)->i32{
-    if m>=64 and m<64+world.masonry.count {
-        let pic=if side {world.masonry.sides[m-64]}else{world.masonry.fronts[m-64]}
+    if m>=64 and m<64+masonry.count {
+        let pic=if side {masonry.sides[m-64]}else{masonry.fronts[m-64]}
         if pic>0 {return pic}
     }
     (if side {664}else{600})+clamp(m,1,63)
@@ -45,7 +46,7 @@ fn upper_factor(n:i32)->i64{
     i64(digit)*16777216*16777216
 }
 struct Hit { k:i32, y:i32, side:i32 }
-resource vox {
+struct VoxState {
     layers:[i64;9216]
     roof:[i32;2304]
     floor:[i32;2304]
@@ -65,8 +66,9 @@ resource vox {
     offset:i32
     elapsed:fix
 }
+var vox: VoxState = default
 fn init_blocks(){
-    alias v=world.vox
+    alias v=vox
     var a:i64=1
     for i in 0..8 {v.factor[i]=a
         a*=64}
@@ -95,13 +97,13 @@ fn south(k:i32)->i32 {k%48-24}
 fn tile_at(k:i32,y:i32)->i32 {
     if k<0 or k>=2304 or y< -8 or y>23 {return 0}
     let n=(y+8)%8
-    let row=world.vox.layers[k*4+(y+8)/8]
-    let lo=i32(row/world.vox.factor[n]%64)
+    let row=vox.layers[k*4+(y+8)/8]
+    let lo=i32(row/vox.factor[n]%64)
     if row>=i64(16777216)*16777216 {lo+64*i32(row/upper_factor(n)%2)}else{lo}
 }
-fn peek(k:i32)->i32 {if k>=0 and k<2304 {world.vox.roof[k]} else {-9}}
+fn peek(k:i32)->i32 {if k>=0 and k<2304 {vox.roof[k]} else {-9}}
 fn surface(x:i32,z:i32)->i32 {peek(cell(x,z))}
-fn wet(k:i32)->bool {k<0 or k>=2304 or world.vox.depth[k]>0}
+fn wet(k:i32)->bool {k<0 or k>=2304 or vox.depth[k]>0}
 fn packed(k:i32,y:i32)->i32 {k*32+y+8}
 fn next_to(k:i32,side:i32)->i32{
     if side==0 {if k/48==47 {-1} else {k+48}}
@@ -110,7 +112,7 @@ fn next_to(k:i32,side:i32)->i32{
     else {if k%48==0 {-1} else {k-1}}
 }
 fn dirty(k:i32){
-    alias v=world.vox
+    alias v=vox
     let x=k/48
     let z=k%48
     let region=x/8*6+z/8
@@ -122,8 +124,8 @@ fn dirty(k:i32){
     if z%8==7 and z<47 {v.revision[region+1]=v.serial}
 }
 fn tile_write(k:i32,y:i32,m:i32){
-    alias v=world.vox
-    if k<0 or k>=2304 or m<0 or m>=64+world.masonry.count or m>127 or y< -8 or y>23 {return}
+    alias v=vox
+    if k<0 or k>=2304 or m<0 or m>=64+masonry.count or m>127 or y< -8 or y>23 {return}
     let old=tile_at(k,y)
     if old==m {return}
     let n=(y+8)%8
@@ -170,37 +172,37 @@ fn member(list:inout [i32],k:i32,add:bool){
 }
 fn set_prop(k:i32,value:i32){
     if k<0 or k>=2304 or value<0 or value>=33792 or value%1024>511 {return}
-    let prev=world.vox.props[k]
+    let prev=vox.props[k]
     if prev==value{return}
-    if prev==0 or value==0 {member(&world.vox.pieces,k,value!=0)}
-    world.vox.props[k]=value
+    if prev==0 or value==0 {member(&vox.pieces,k,value!=0)}
+    vox.props[k]=value
 }
 fn set_glow(k:i32,value:i32){
     if k<0 or k>=2304 or value<0 or value>255{return}
-    let prev=world.vox.glows[k]
+    let prev=vox.glows[k]
     if prev==value {return}
-    if prev==0 or value==0 {member(&world.vox.lamps,k,value!=0)}
-    world.vox.glows[k]=value
+    if prev==0 or value==0 {member(&vox.lamps,k,value!=0)}
+    vox.glows[k]=value
 }
 fn floor_y(k:i32)->i32 {
-    if k<0 or k>=2304 {return world.vox.sea}
-    if wet(k){max(world.vox.sea-1,world.vox.roof[k])} else {world.vox.roof[k]}
+    if k<0 or k>=2304 {return vox.sea}
+    if wet(k){max(vox.sea-1,vox.roof[k])} else {vox.roof[k]}
 }
 fn beach_byte(k:i32)->i32{
     // bit 7 是当前水面，低五位为脚下层高。折射与白浪依据实际水位。
-    (if world.vox.depth[k]>0 {128} else {0})+min(63,world.vox.roof[k]+9)
+    (if vox.depth[k]>0 {128} else {0})+min(63,vox.roof[k]+9)
 }
 fn shore_pack(k:i32){
     let a=k-k%3
-    world.vox.coast[k/3]=beach_byte(a)+256*beach_byte(a+1)+65536*beach_byte(a+2)
+    vox.coast[k/3]=beach_byte(a)+256*beach_byte(a+1)+65536*beach_byte(a+2)
 }
 fn water_gap(k:i32)->bool{
-    let level=world.vox.sea-1
+    let level=vox.sea-1
     if k<0 {return true}
-    world.vox.roof[k]<=level or world.vox.mixed[k] and tile_at(k,level+1)==0
+    vox.roof[k]<=level or vox.mixed[k] and tile_at(k,level+1)==0
 }
 fn flood_cell(k:i32){
-    alias v=world.vox
+    alias v=vox
     if k<0 or v.depth[k]!=0 or not water_gap(k) {return}
     v.depth[k]=max(1,v.sea-v.roof[k])
     v.water_queue.push(k)
@@ -209,7 +211,7 @@ fn flood_cell(k:i32){
     dirty(k)
 }
 fn flood_wave(count:i32){
-    alias v=world.vox
+    alias v=vox
     let finish=min(v.offset+count,v.water_queue.len())
     for head in v.offset..finish {
         let k=v.water_queue[head]
@@ -223,7 +225,7 @@ fn flood_wave(count:i32){
         v.offset=0}
 }
 fn touch_water(k:i32){
-    alias v=world.vox
+    alias v=vox
     if not water_gap(k) {v.depth[k]=0}
     else if v.depth[k]>0 {v.depth[k]=max(1,v.sea-v.roof[k])}
     else {
@@ -236,7 +238,7 @@ fn touch_water(k:i32){
     shore_pack(k)
 }
 fn recede(level:i32){
-    alias v=world.vox
+    alias v=vox
     v.sea=clamp(level,-8,22)
     v.intakes.clear()
     v.water_queue.clear()
@@ -255,7 +257,7 @@ fn recede(level:i32){
     v.serial+=37
 }
 fn tide_step(dt:fix){
-    alias v=world.vox
+    alias v=vox
     v.elapsed+=dt
     if v.elapsed>0.076 {
         v.elapsed=0.0

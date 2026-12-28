@@ -4,10 +4,10 @@
 
 ## 跑第一个项目
 
-需要 Python 3.10 或更新版本、Rust 2024 工具链、Cargo 和平台构建工具。Linux 上构建声音模块还需要 ALSA 开发包。桌面工具链使用 [AimesSoft/Faux 的 nekobako 分支](https://github.com/AimesSoft/Faux/tree/nekobako)。把两个仓库并排放置，首次构建会下载 Cargo 依赖。
+需要 Python 3.10 或更新版本、Rust 2024 工具链、Cargo 和平台构建工具。Linux 上构建声音模块还需要 ALSA 开发包。桌面工具链使用 [AimesSoft/Faux 主线](https://github.com/AimesSoft/Faux)。把两个仓库并排放置，首次构建会下载 Cargo 依赖。
 
 ```sh
-git clone --branch nekobako --single-branch https://github.com/AimesSoft/Faux.git
+git clone https://github.com/AimesSoft/Faux.git
 git clone https://github.com/AimesSoft/NekoBako.git
 cd NekoBako
 ./bin/neko build
@@ -32,13 +32,13 @@ cd examples/Counter
 | Bevy 中的概念 | NekoBako 对应写法 |
 | --- | --- |
 | Startup | 清单入口，如 `counter.setup`。扩展初始化也可在第一帧的 `pre_update` 进行 |
-| Entity 和 Component | `spawn(...)`、`component`、`query(&Counter)`、`destroy(id)` |
-| Resource | `resource` 声明，`world.time.delta` 读取，`alias` 借用 |
+| Entity 和 Component | `spawn(...)`、`impl Component for Counter {}`、`query1::<&Counter>()`、`destroy(id)` |
+| Resource | `struct` 定义布局，`var time: TimeState = default` 初始化，`time.delta` 读取，`alias` 借用 |
 | Update | `system count in update { ... }` |
-| 消息 | `event`、`emit`、`events(T)` |
+| 消息 | `impl Event for T {}`、`emit(value)`、`events::<T>()` |
 | Plugin | 清单加载本体模块，`--mod` 加载外部模组。支持加内容、加系统和函数补丁 |
 
-1. `neko.app` 的 `input` 阶段先运行 `poll`，消除按键自动重复，收集有序输入并记录逻辑窗口尺寸。游戏可在 `input after fit_viewport` 读取 `world.device.actions`，或通过 `inputs(自己的枚举)` 接收回放指令。
+1. `neko.app` 的 `input` 阶段先运行 `poll`，消除按键自动重复，收集有序输入并记录逻辑窗口尺寸。游戏可在 `input after fit_viewport` 读取 `device.actions`，或通过 `inputs::<自己的枚举>()` 接收回放指令。
 2. 模拟依次经过 `pre_update`、`update`、`post_update`。时间单位是秒，`time.delta` 使用宿主 Tick，缺省为 0.05 秒。纯模拟固定步进，窗口由实时时钟驱动。按秒结算的系统应累加时间。
 3. 游戏的 `: view` 模块在 `render`、`hud` 读取提交后的只读快照。`sim` 命令不加载图形模块，方便回归测试。
 
@@ -46,11 +46,12 @@ cd examples/Counter
 
 ```fx
 module counter.bonus : sim
+use std.game.*
 use neko.app.*
 use counter.*
 
 system bonus in update after count {
-    for (_, item) in query(&Counter) {
+    for (_, item) in query1::<&Counter>() {
         if item.value % 10 == 0 { item.value += 1 }
     }
 }
@@ -87,13 +88,15 @@ cd examples/TidePool
 - `title`、`entry` 和非空 `plugins` 是运行清单所需字段。模块文件相对游戏目录解析。可重复使用 `--mod` 向一次启动添加多个外部模块，它们与游戏主体一同编译，重启后换用新版本。
 - `id` 用于生成独立程序和用户资料目录。打包时还可设置 `displayName`、`version` 和 `saveFolder`。资源从 `assets` 的允许类型清单复制。发行版加载模组时默认另用加有 `mod-` 前缀的存档目录。
 - `saveAdditions` 是按发行顺序排列的资源名组，例如 `[["lake.season"],["lake.clouds","lake.boat"]]`。较旧存档只有在完整缺少后续版本组且其余布局兼容时才补初始值。不要拆开一组或重排。它无法自动转换改名、删字段或类型改变的旧资源。
-- `atelier` 和 `assistant` 分别指定可选的桌面工作室素材目录清单与角色说明。只允许引用项目 `assets` 下的文件。模型凭据应存放在用户资料目录，示例游戏无需联网或配置密钥。
+- `atelier` 和 `assistant` 分别指定可选的桌面工作室素材目录清单与角色说明。只允许引用项目 `assets` 下的文件。模型凭据应存放在用户资料目录，示例游戏无需联网或配置密钥。可选的导图、检索和脚本边界见 [Faux 桌面工作室](https://github.com/AimesSoft/Faux/blob/main/shell/wgpu/WORKSHOP.md)。
 
 ## 工具链与移植
 
 在 NekoBako 根目录执行 `./bin/neko build` 会构建 `fauxc`、`faux-wgpu`。默认使用锁定依赖的 release 配置。修改了 Rust 后应显式重建。命令行依次检查环境变量 `FAUX_DIR`、本地单行路径文件 `.neko/faux-dir` 和同级目录 `../Faux`。原生 AOT 还需要 clang。
 
-首次验证版本为 [Faux 95c5151](https://github.com/AimesSoft/Faux/commit/95c515169ab09bd3c3e546ca2db1c70cca99d831)。此分支已包含所需的正交相机、体素渲染、桌面存档与工作室接口。
+游戏模块用 `use std.game.*` 引入 ECS。查询单个组件使用 `query1::<Counter>()` 只读或 `query1::<&Counter>()` 可写，多组件查询对应 `query2` 到 `query4`。桌面工具默认开启 `tracks`，Linux 同时开启 `alsa`。为 Windows 打包无控制台的窗口程序时，可在 Faux 的 `shell/wgpu` 下执行 `cargo build --locked --release --features player`。
+
+本版基于 [Faux 主线的桌面适配](https://github.com/AimesSoft/Faux/commit/aae768390a8d64c15863bb10cd1c364bf1643251)。旧项目可同时使用两个仓库各自的 `nekobako` 分支。
 
 ### 打包
 
