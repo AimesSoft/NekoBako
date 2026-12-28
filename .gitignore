@@ -1,0 +1,6 @@
+.DS_Store
+.neko/
+__pycache__/
+dist/
+# 本地旧版构建使用的 Faux 补丁，公开版本直接使用上游分支。
+/compat/*.patch

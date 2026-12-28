@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""把游戏清单转换为 Faux 工具链参数。"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+ENGINE = Path(__file__).resolve().parents[1]
+
+
+def faux_directory():
+    override = os.environ.get("FAUX_DIR")
+    if override:
+        return Path(override).expanduser().resolve()
+    local = ENGINE / ".neko" / "faux-dir"
+    if local.is_file():
+        value = local.read_text(encoding="utf-8").strip()
+        if value:
+            return (ENGINE / Path(value).expanduser()).resolve()
+    return ENGINE.parent / "Faux"
+
+
+FAUX = faux_directory()
+USAGE = """用法（在含 neko.json 的目录下执行）
+  neko check                       检查模拟和表现模块
+  neko sim --frames 30 --dump      仅运行模拟，导出状态
+  neko run [--backend native]      打开原生窗口
+  neko build                       重新构建 fauxc 和 faux-wgpu
+  neko pack --target macos|windows --binary 宿主程序 [--icon 图标.icns] [--zip] [--out dist]
+
+check、sim、run 支持追加多个 --mod 文件.fx，其他参数直接传给 Faux。
+通过 FAUX_DIR 选择 Faux 源码根目录。"""
+
+
+def tool(graphical, rebuild=False):
+    project = FAUX / ("shell/wgpu" if graphical else "compiler")
+    binary = "faux-wgpu" if graphical else "fauxc"
+    target = Path(os.environ.get("CARGO_TARGET_DIR", project / "target")).resolve()
+    exe = target / "release" / (binary + (".exe" if os.name == "nt" else ""))
+    if rebuild or not exe.is_file():
+        if not (project / "Cargo.toml").is_file():
+            raise ValueError(f"未找到 {project}/Cargo.toml，请检查 FAUX_DIR")
+        subprocess.run(["cargo", "build", "--release", "--locked", "--target-dir", target],
+                       cwd=project, check=True)
+    return str(exe)
+
+
+def manifest():
+    path = Path.cwd() / "neko.json"
+    if not path.is_file():
+        raise ValueError(f"未找到 {path}，请进入游戏目录再运行")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"neko.json 第 {exc.lineno} 行第 {exc.colno} 列无法解析：{exc.msg}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("neko.json 顶层应为对象")
+    for key in ("title", "entry"):
+        if not isinstance(data.get(key), str) or not data[key].strip():
+            raise ValueError(f"neko.json 的 {key} 不能为空，需填写字符串")
+    additions = data.get("saveAdditions", [])
+    if not isinstance(additions, list):
+        raise ValueError("saveAdditions 应为资源全名数组或按版本排序的数组列表")
+    if additions and isinstance(additions[0], str):
+        additions = [additions]
+    if any(not isinstance(stage, list) or not stage for stage in additions):
+        raise ValueError("saveAdditions 中的每个版本须为非空数组")
+    names = [s for stage in additions for s in stage]
+    if (any(not isinstance(s, str) or "." not in s or not all(part.isidentifier() for part in s.split("."))
+            for s in names) or len(set(names)) != len(names)):
+        raise ValueError("saveAdditions 中必须使用不重复的资源全名")
+    data["saveAdditions"] = additions
+    data.setdefault("views", [])
+    seen = set()
+    for key in ("plugins", "views"):
+        files = data.get(key)
+        if not isinstance(files, list) or (key == "plugins" and not files):
+            raise ValueError(f"neko.json 的 {key} 应为 .fx 源文件路径数组")
+        for name in files:
+            if not isinstance(name, str) or Path(name).is_absolute() or not name.endswith(".fx"):
+                raise ValueError(f"neko.json 的 {key} 需要 .fx 相对路径，收到 {name!r}")
+            source = Path(name).resolve()
+            if not source.is_file():
+                raise ValueError(f"{key} 中的源文件不存在：{name}")
+            if source in seen:
+                raise ValueError(f"neko.json 重复加载源文件：{name}")
+            seen.add(source)
+    return data
+
+
+def main(args):
+    if not args or args[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0
+    command, *extra = args
+    if args == ["build"]:
+        tool(False, rebuild=True)
+        tool(True, rebuild=True)
+        return 0
+    if command not in ("sim", "check", "run", "pack"):
+        raise ValueError(USAGE)
+    app = manifest()
+    for i, value in enumerate(extra):
+        if value == "--mod" and (i + 1 == len(extra) or extra[i + 1].startswith("--")):
+            raise ValueError("--mod 需要一个模组文件路径")
+    api = FAUX / "shell/wgpu/api"
+    src = ENGINE / "src"
+    sources = [FAUX / "std/core.fx", FAUX / "std/shell.fx", api / "input.fx",
+               src / "app.fx", src / "iso.fx", src / "grid.fx"]
+    if app.get("voxels"):
+        sources.extend([src / "voxels.fx", src / "orbit.fx", src / "flow.fx"])
+    if command != "sim":
+        sources.extend([api / "gfx.fx", src / "render.fx"])
+        if app.get("voxels"):
+            sources.append(src / "blockview.fx")
+    sources.extend(Path(name).resolve() for name in app["plugins"])
+    if command != "sim":
+        sources.extend(Path(name).resolve() for name in app["views"])
+
+    if command == "pack":
+        from package_game import package
+        subprocess.run([tool(False), *sources], check=True)
+        return package(app,sources,extra)
+    argv = [tool(command == "run")]
+    if command == "sim":
+        argv.append("run")
+    argv.extend(map(str, sources))
+    if command != "check":
+        argv.extend(["--call", app["entry"]])
+    if command == "run":
+        argv.extend(["--title", app["title"], "--asset-root", str(Path.cwd()),
+                     "--save-dir", ".neko/saves"])
+        if app.get("atelier"):
+            argv.extend(["--atelier", app["atelier"]])
+        for stage in app["saveAdditions"]:
+            argv.extend(["--save-additions", ",".join(stage)])
+    os.execv(argv[0], argv + extra)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (ValueError, OSError) as error:
+        sys.exit(f"neko: {error}")
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)

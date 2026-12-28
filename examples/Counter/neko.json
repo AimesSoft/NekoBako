@@ -1,0 +1,6 @@
+{
+  "title": "NekoBako · Counter",
+  "entry": "counter.setup",
+  "plugins": ["counter.fx"],
+  "views": ["display.fx"]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "TidePool",
+  "version": "1.0.0",
+  "title": "NekoBako · Tide Pool",
+  "entry": "pool.setup",
+  "plugins": ["pool.fx"],
+  "views": ["display.fx"],
+  "voxels": true
+}
